@@ -352,8 +352,8 @@ class Namesilo extends RegistrarModule
                     }
 
                     $contactsInfo = $domains_api->getContacts(['contact_id' => $contact_id]);
-                        $this->processResponse($this->api, $contactsInfo);
-                    if ((self::$codes[$domainInfo->status()][1] ?? 'fail') == 'fail') {
+                    $this->processResponse($this->api, $contactsInfo);
+                    if ((self::$codes[$contactsInfo->status()][1] ?? 'fail') == 'fail') {
 
                         continue;
                     }
@@ -794,8 +794,19 @@ class Namesilo extends RegistrarModule
                         return;
                     }
 
-                    // Sync domain contacts for the current client
-                    $this->synchronizeContactsForModuleRow($row, null, $client->id, [$client->id => [$vars['domain']]]);
+                    // Sync domain contacts for the current client. The domain is already registered,
+                    // so the sync must not fail the order
+                    try {
+                        $this->synchronizeContactsForModuleRow(
+                            $row,
+                            null,
+                            $client->id,
+                            [$client->id => [$vars['domain']]]
+                        );
+                    } catch (\Throwable $e) {
+                        // The contact sync is best-effort
+                    }
+                    $this->Input->setErrors([]);
                 }
             }
         }

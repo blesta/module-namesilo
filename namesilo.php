@@ -353,8 +353,8 @@ class Namesilo extends RegistrarModule
                     }
 
                     $contactsInfo = $domains_api->getContacts(['contact_id' => $contact_id]);
-                        $this->processResponse($this->api, $contactsInfo);
-                    if ((self::$codes[$domainInfo->status()][1] ?? 'fail') == 'fail') {
+                    $this->processResponse($this->api, $contactsInfo);
+                    if ((self::$codes[$contactsInfo->status()][1] ?? 'fail') == 'fail') {
                         continue;
                     }
 
@@ -795,8 +795,19 @@ class Namesilo extends RegistrarModule
                         return;
                     }
 
-                    // Sync domain contacts for the current client
-                    $this->synchronizeContactsForModuleRow($row, null, $client->id, [$client->id => [$vars['domain']]]);
+                    // Sync domain contacts for the current client. The domain is already registered,
+                    // so the sync must not fail the order
+                    try {
+                        $this->synchronizeContactsForModuleRow(
+                            $row,
+                            null,
+                            $client->id,
+                            [$client->id => [$vars['domain']]]
+                        );
+                    } catch (\Throwable $e) {
+                        // The contact sync is best-effort
+                    }
+                    $this->Input->setErrors([]);
                 }
             }
         }
@@ -3841,7 +3852,7 @@ class Namesilo extends RegistrarModule
      *
      * @param string $number The phone number
      * @param string $country The ISO 3166-1 alpha2 country code
-     * @return string The 10-digit national number for US/CA, +CC.NSN for every other
+     * @return string +1.NSN for US/CA, +CC.NSN for every other
      *  country, or an empty string if no number was given
      */
     private function formatPhone($number, $country)
@@ -3860,7 +3871,7 @@ class Namesilo extends RegistrarModule
         if (in_array($country, ['US', 'CA'])) {
             $phone_parts = explode('.', $phone, 2);
 
-            return substr(preg_replace('/[^0-9]+/', '', $phone_parts[1] ?? $phone), -10);
+            return '+1.' . substr(preg_replace('/[^0-9]+/', '', $phone_parts[1] ?? $phone), -10);
         }
 
         // Outside US/CA, Namesilo requires the +CC.NSN format

@@ -183,13 +183,19 @@ $lang['Namesilo.tab_settings.field_resend_epp_code'] = 'Re-send EPP Code';
 
 $lang['Namesilo.tab_adminactions.title'] = 'Admin Actions';
 $lang['Namesilo.tab_adminactions.field_submit'] = 'Send Selected Notice';
-$lang['Namesilo.tab_adminactions.sync_date'] = 'Synchronize Renew Date';
+$lang['Namesilo.tab_adminactions.sync_date'] = 'Synchronize Registrar Dates';
 $lang['Namesilo.tab_adminactions.epp_code'] = 'EPP Code';
 $lang['Namesilo.tab_adminactions.update.epp_code'] = 'Update EPP Code';
 
 $lang['Namesilo.tab_adminactions.resendAdminEmail'] = 'Resend Admin Email';
 
 $lang['Namesilo.manage.manual_renewal'] = 'Manually Renew (select years)';
+
+// Domain date synchronization
+$lang['Namesilo.!success.domain_dates_synced'] = 'The registration, expiration and renew dates were synchronized with Namesilo.';
+$lang['Namesilo.!error.domains_plugin_not_installed'] = 'The Domain Manager plugin must be installed to synchronize dates.';
+$lang['Namesilo.!error.domain_not_tracked'] = 'This service is not tracked by the Domain Manager plugin.';
+$lang['Namesilo.!error.expiration_date_not_found'] = 'Namesilo did not return an expiration date for this domain.';
 
 // Errors
 $lang['Namesilo.!error.user.valid'] = 'Please enter a user';

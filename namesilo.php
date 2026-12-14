@@ -2254,16 +2254,11 @@ class Namesilo extends RegistrarModule
             }
 
             if (isset($post['action']) && $post['action'] == 'sync_date') {
-                Loader::loadModels($this, ['Services']);
-
-                $domain_info = $domains->getDomainInfo(['domain' => $fields->domain]);
-                $this->processResponse($api, $domain_info);
-
-                if (!$this->Input->errors()) {
-                    $domain_info = $domain_info->response();
-                    $expires = $domain_info->expires;
-                    $edit_vars['date_renews'] = date('Y-m-d h:i:s', strtotime($expires));
-                    $this->Services->edit($service->id, $edit_vars, $bypass_module = true);
+                if ($this->synchronizeDomainDates($service)) {
+                    $this->setMessage(
+                        'success',
+                        Language::_('Namesilo.!success.domain_dates_synced', true)
+                    );
                 }
             }
         }
@@ -2276,6 +2271,94 @@ class Namesilo extends RegistrarModule
         $this->view->setDefaultView(self::$defaultModuleView);
 
         return $this->view->fetch();
+    }
+
+    /**
+     * Synchronizes a single domain with Namesilo right away, the same way the Domain Manager
+     * "domain_synchronization" cron task does: updates the registration and expiration dates in
+     * domains_domains, moves the service renew date to the expiration date minus
+     * domains_renewal_days_before_expiration, and marks the domain as synced
+     *
+     * @param stdClass $service A stdClass object representing the service to synchronize
+     * @return bool True if the domain was synchronized, false otherwise. Sets Input errors when false.
+     */
+    private function synchronizeDomainDates($service)
+    {
+        Loader::loadModels($this, ['Companies', 'Services', 'PluginManager']);
+        $company_id = Configure::get('Blesta.company_id');
+
+        // The dates live in the Domain Manager plugin tables
+        if (!$this->PluginManager->isInstalled('domains', $company_id)) {
+            $this->Input->setErrors(
+                ['errors' => ['domains' => Language::_('Namesilo.!error.domains_plugin_not_installed', true)]]
+            );
+
+            return false;
+        }
+        Loader::loadModels($this, ['Domains.DomainsDomains']);
+
+        // Fetch what is stored locally
+        $domain = $this->Record->select()->from('domains_domains')->where('service_id', '=', $service->id)->fetch();
+        if (!$domain) {
+            $this->Input->setErrors(
+                ['errors' => ['domains' => Language::_('Namesilo.!error.domain_not_tracked', true)]]
+            );
+
+            return false;
+        }
+
+        // Fetch the expiration date from Namesilo. Without it there is nothing to sync
+        $expiration_date = $this->getExpirationDate($service, 'Y-m-d H:i:s');
+        if (!$expiration_date) {
+            $this->Record->where('service_id', '=', $service->id)->update('domains_domains', ['found' => 0]);
+
+            if (!$this->Input->errors()) {
+                $this->Input->setErrors(
+                    ['errors' => ['domains' => Language::_('Namesilo.!error.expiration_date_not_found', true)]]
+                );
+            }
+
+            return false;
+        }
+        $this->DomainsDomains->setExpirationDate($service->id, $expiration_date);
+
+        // Fetch the registration date from Namesilo. If there is nothing stored locally and
+        // Namesilo has none, store the date the service was added
+        $registration_date = $this->getRegistrationDate($service, 'Y-m-d H:i:s');
+        if ($registration_date) {
+            $this->DomainsDomains->setRegistrationDate($service->id, $registration_date);
+        } elseif ($domain->registration_date === null) {
+            $this->DomainsDomains->setRegistrationDate($service->id, $service->date_added);
+        }
+
+        // Get the adjusted renew date from the expiration date and the configured renewal offset
+        $renewal_days = $this->Companies->getSetting($company_id, 'domains_renewal_days_before_expiration');
+        $new_renew_date = $this->Services->Date->modify(
+            $expiration_date,
+            '-' . ($renewal_days->value ?? 0) . ' days',
+            'Y-m-d 00:00:00',
+            Configure::get('Blesta.company_timezone')
+        );
+
+        // Same rule as the cron: only move the renew date when the expiration date is on or after it
+        if (
+            strtotime($expiration_date) >= strtotime($service->date_renews)
+            && strtotime($new_renew_date) !== strtotime($service->date_renews)
+        ) {
+            $this->Record->where('id', '=', $service->id)->update('services', ['date_renews' => $new_renew_date]);
+        }
+
+        // Mark the domain as synced
+        $this->Record->where('service_id', '=', $service->id)->update('domains_domains', [
+            'last_sync_date' => $this->Services->Date->format('Y-m-d H:i:s', date('c')),
+            'found' => 1,
+            'awaiting_sync' => 0
+        ]);
+
+        // The domain is synced at this point, a failed registration date lookup must not report an error
+        $this->Input->setErrors([]);
+
+        return true;
     }
 
     /**
